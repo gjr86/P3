@@ -14,5 +14,4 @@ debug:
 # testing
 
 test1:
-	cat test1.sh
 	./mysh test1.sh

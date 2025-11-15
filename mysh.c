@@ -1,0 +1,134 @@
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+#include <fcntl.h>
+#include <unistd.h>
+#include <dirent.h>
+#include <sys/stat.h>
+#include <ctype.h>
+
+#ifndef DEBUG
+#define DEBUG 0
+#endif
+
+/*
+ * Handle a single input line (already trimmed of trailing newline).
+ * Returns 1 if the caller should exit (e.g. 'quit' was entered), 0 otherwise.
+ */
+static int handle_command(const char *line) {
+    if (line == NULL) return 0;
+
+    char *line_copy = malloc(strlen(line) + 1);
+    if (!line_copy) return 0;
+    strcpy(line_copy, line);
+
+    char *words[256];
+    int word_count = 0;
+    char *token = strtok(line_copy, " \t\r\n");
+    while (token != NULL && word_count < 255) {
+        words[word_count++] = token;
+        token = strtok(NULL, " \t\r\n");
+    }
+    words[word_count] = NULL;
+
+    if (word_count > 0) {
+        if (DEBUG) printf(" - parsed %d words\n", word_count);
+
+        if (strcmp(words[0], "echo") == 0) {
+            for (int j = 1; j < word_count; j++) {
+                printf("%s", words[j]);
+                if (j < word_count - 1) printf(" ");
+            }
+            printf("\n");
+        }
+        else if (strcmp(words[0], "quit") == 0) {
+            printf("mysh: exiting\n");
+            free(line_copy);
+            return 1;
+        }
+        else {
+            printf("mysh: unknown command: %s\n", words[0]);
+        }
+    }
+
+    free(line_copy);
+    return 0;
+}
+
+int main(int argc, char *argv[]) {
+    int fd;
+    if(argc > 2){
+        if(DEBUG) printf(" - Added too many files: %s\n", argv[2]);
+        return EXIT_FAILURE;
+    }
+    if(argc == 1){
+        // interactive mode
+        fd = STDIN_FILENO;
+    }
+    else{
+        // file mode
+        char *file = argv[1];
+        fd = open(file, O_RDONLY);
+        if(fd == -1){
+            if (DEBUG) printf(" - Error opening command file: %s\n", file);
+            return EXIT_FAILURE;
+        }
+    }
+
+    char read_buf[256];
+    char line_buf[512];  // accumulate complete lines
+    int line_len = 0;
+    int bytes;
+
+    printf("Welcome to my shell!!!!!!!\n");
+    for (;;) {
+        // print prompt before blocking read so it appears immediately
+        if (fd == STDIN_FILENO) {
+            printf("mysh> ");
+            fflush(stdout);
+        }
+
+        bytes = read(fd, read_buf, sizeof(read_buf) - 1);
+        if (bytes <= 0) break;
+
+        if (DEBUG) printf(" - got %d bytes\n", bytes);
+
+        // accumulate into line_buf and process complete lines
+        for (int i = 0; i < bytes; i++) {
+            char c = read_buf[i];
+            
+            if (c == '\n') {
+                // end of line: null-terminate and process
+                line_buf[line_len] = '\0';
+                
+                if (DEBUG) printf(" - got line: [%s]\n", line_buf);
+
+                if (handle_command(line_buf)) {
+                    goto done;
+                }
+
+                line_len = 0;  // reset for next line
+            }
+            else {
+                // accumulate character into line buffer
+                if (line_len < (int)sizeof(line_buf) - 1) {
+                    line_buf[line_len++] = c;
+                }
+            }
+        }
+    }
+    
+    /* if there's a partial line left (no trailing '\n'), process it */
+    if (line_len > 0) {
+        line_buf[line_len] = '\0';
+        if (DEBUG) printf(" - got line: [%s]\n", line_buf);
+
+        if (handle_command(line_buf)) {
+            goto done;
+        }
+    }
+
+    done:
+    if (fd != STDIN_FILENO) close(fd);
+    return 0;
+}
