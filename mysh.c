@@ -11,10 +11,7 @@
 #define DEBUG 0
 #endif
 
-/*
- * Handle a single input line (already trimmed of trailing newline).
- * Returns 1 if the caller should exit (e.g. 'quit' was entered), 0 otherwise.
- */
+// takes a line of input, parses it into words, and executes built-in commands
 static int handle_command(const char *line) {
     if (line == NULL) return 0;
 
@@ -41,13 +38,16 @@ static int handle_command(const char *line) {
             }
             printf("\n");
         }
-        else if (strcmp(words[0], "quit") == 0) {
-            printf("mysh: exiting\n");
+        else if (strcmp(words[0], "exit") == 0) {
             free(line_copy);
             return 1;
         }
+        else if (strcmp(words[0], "die") == 0) {
+            free(line_copy);
+            return 2;
+        }
         else {
-            printf("mysh: unknown command: %s\n", words[0]);
+            if (DEBUG) printf("mysh: unknown command: %s\n", words[0]);
         }
     }
 
@@ -76,7 +76,7 @@ int main(int argc, char *argv[]) {
     }
 
     char read_buf[256];
-    char line_buf[512];  // accumulate complete lines
+    char line_buf[512];
     int line_len = 0;
     int bytes;
 
@@ -103,8 +103,12 @@ int main(int argc, char *argv[]) {
                 
                 if (DEBUG) printf(" - got line: [%s]\n", line_buf);
 
-                if (handle_command(line_buf)) {
-                    goto done;
+                int cmd_result = handle_command(line_buf);
+                if (cmd_result == 1) {  // exit :)
+                    goto exit;
+                }
+                else if (cmd_result == 2) { // die :(
+                    goto die;
                 }
 
                 line_len = 0;  // reset for next line
@@ -117,18 +121,13 @@ int main(int argc, char *argv[]) {
             }
         }
     }
-    
-    /* if there's a partial line left (no trailing '\n'), process it */
-    if (line_len > 0) {
-        line_buf[line_len] = '\0';
-        if (DEBUG) printf(" - got line: [%s]\n", line_buf);
 
-        if (handle_command(line_buf)) {
-            goto done;
-        }
-    }
+    exit:
+        printf("mysh: exiting\n");
+        if (fd != STDIN_FILENO) close(fd);
+        return EXIT_SUCCESS;
 
-    done:
-    if (fd != STDIN_FILENO) close(fd);
-    return 0;
+    die:
+        if (fd != STDIN_FILENO) close(fd);
+        return EXIT_FAILURE;
 }
