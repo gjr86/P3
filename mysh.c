@@ -48,21 +48,21 @@ static int handle_command(const char *line) {
         }
         else if (strcmp(words[0], "cd") == 0) {
             if (word_count < 2) {
-                if (DEBUG) printf("mysh: cd: missing operand\n");
+                printf("cd: missing operand\n");
             } 
             else if( word_count > 2) {
-                if (DEBUG) printf("mysh: cd: too many arguments\n");
+                printf("cd: too many arguments\n");
             }
             else {
-                // change directory logic would go here
+                if(chdir(words[1]) == -1) printf("cd: No such directory\n");
             }
         }
         else if (strcmp(words[0], "pwd") == 0) {
-            if (word_count > 1) {
-                if (DEBUG) printf("mysh: pwd: too many arguments\n");
-            }
-            else{
-                // print working directory logic would go here
+            char cwd[512];
+            if (getcwd(cwd, sizeof(cwd)) != NULL) {
+                printf("%s\n", cwd);
+            } else {
+                printf("pwd: error retrieving current directory\n");
             }
         }
         else if (strcmp(words[0], "exit") == 0) {
@@ -74,7 +74,7 @@ static int handle_command(const char *line) {
             return 2;
         }
         else {
-            if (DEBUG) printf("mysh: unknown command: %s\n", words[0]);
+            printf("mysh: unknown command: %s\n", words[0]);
         }
     }
 
