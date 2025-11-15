@@ -28,8 +28,16 @@ static int handle_command(const char *line) {
     }
     words[word_count] = NULL;
 
+    // commands
     if (word_count > 0) {
-        if (DEBUG) printf(" - parsed %d words\n", word_count);
+        if (DEBUG){
+            printf(" - parsed %d words:\n\t - ", word_count);
+            for (int j = 0; j < word_count; j++) {
+                printf("%s", words[j]);
+                if (j < word_count - 1) printf(" ");
+            }
+            printf("\n");
+        }
 
         if (strcmp(words[0], "echo") == 0) {
             for (int j = 1; j < word_count; j++) {
@@ -37,6 +45,25 @@ static int handle_command(const char *line) {
                 if (j < word_count - 1) printf(" ");
             }
             printf("\n");
+        }
+        else if (strcmp(words[0], "cd") == 0) {
+            if (word_count < 2) {
+                if (DEBUG) printf("mysh: cd: missing operand\n");
+            } 
+            else if( word_count > 2) {
+                if (DEBUG) printf("mysh: cd: too many arguments\n");
+            }
+            else {
+                // change directory logic would go here
+            }
+        }
+        else if (strcmp(words[0], "pwd") == 0) {
+            if (word_count > 1) {
+                if (DEBUG) printf("mysh: pwd: too many arguments\n");
+            }
+            else{
+                // print working directory logic would go here
+            }
         }
         else if (strcmp(words[0], "exit") == 0) {
             free(line_copy);
@@ -101,7 +128,7 @@ int main(int argc, char *argv[]) {
                 // end of line: null-terminate and process
                 line_buf[line_len] = '\0';
                 
-                if (DEBUG) printf(" - got line: [%s]\n", line_buf);
+                if (DEBUG) printf(" - got line: '%s'\n", line_buf);
 
                 int cmd_result = handle_command(line_buf);
                 if (cmd_result == 1) {  // exit :)
