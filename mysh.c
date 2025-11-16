@@ -11,7 +11,7 @@
 #define DEBUG 0
 #endif
 
-// takes a line of input, parses it into words, and executes built-in commands
+// takes a line of input, parses it into words, and executes the commands
 static int handle_command(const char *line) {
     if (line == NULL) return 0;
 
@@ -39,14 +39,14 @@ static int handle_command(const char *line) {
             printf("\n");
         }
 
-        if (strcmp(words[0], "echo") == 0) {
+        if (strcmp(words[0], "echo") == 0) { // echo
             for (int j = 1; j < word_count; j++) {
                 printf("%s", words[j]);
                 if (j < word_count - 1) printf(" ");
             }
             printf("\n");
         }
-        else if (strcmp(words[0], "cd") == 0) {
+        else if (strcmp(words[0], "cd") == 0) { // cd
             if (word_count < 2) {
                 printf("cd: missing operand\n");
             } 
@@ -57,7 +57,7 @@ static int handle_command(const char *line) {
                 if(chdir(words[1]) == -1) printf("cd: No such directory\n");
             }
         }
-        else if (strcmp(words[0], "pwd") == 0) {
+        else if (strcmp(words[0], "pwd") == 0) { // pwd
             char cwd[512];
             if (getcwd(cwd, sizeof(cwd)) != NULL) {
                 printf("%s\n", cwd);
@@ -66,20 +66,19 @@ static int handle_command(const char *line) {
                 printf("pwd: error retrieving current directory\n");
             }
         }
-        else if (strcmp(words[0], "exit") == 0) {
+        else if (strcmp(words[0], "exit") == 0) { // exit
             free(line_copy);
             return 1;
         }
-        else if (strcmp(words[0], "die") == 0) {
+        else if (strcmp(words[0], "die") == 0) { // die
             free(line_copy);
             return 2;
         }
-        else {
-            // look for the file
+        else { // run a command file
+            
             if (strchr(words[0], '/') != NULL) {
                 if (DEBUG) printf(" - detected pathname: %s\n", words[0]);
                 
-                // pathname handling logic would go here
                 int result = access(words[0], R_OK);
                 if(result == -1){
                     printf("%s: file not found\n", words[0]);
@@ -87,6 +86,8 @@ static int handle_command(const char *line) {
                 else{
                     // execute the command file
                     if (DEBUG) printf(" - executing command: %s\n", words[0]);
+
+
                 }
             }
             else{
@@ -112,6 +113,8 @@ static int handle_command(const char *line) {
                 else{
                     // execute the command file
                     if (DEBUG) printf(" - executing command: %s\n", words[0]);
+
+
                 }
             }
         }
@@ -140,13 +143,14 @@ int main(int argc, char *argv[]) {
             return EXIT_FAILURE;
         }
     }
+    int tty = isatty(fd);
 
     char read_buf[256];
     char line_buf[512];
     int line_len = 0;
     int bytes;
 
-    printf("Welcome to my shell!!!!!!!\n");
+    if (tty) printf("Welcome to my shell!!!!!!!\n");
     for (;;) {
         // print prompt before blocking read so it appears immediately
         if (fd == STDIN_FILENO) {
@@ -191,7 +195,7 @@ int main(int argc, char *argv[]) {
         }
     }
 
-    printf("mysh: exiting\n");
+    if (tty) printf("mysh: exiting\n");
     if (fd != STDIN_FILENO) close(fd);
     return EXIT_SUCCESS;
 }
