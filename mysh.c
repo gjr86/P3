@@ -61,7 +61,8 @@ static int handle_command(const char *line) {
             char cwd[512];
             if (getcwd(cwd, sizeof(cwd)) != NULL) {
                 printf("%s\n", cwd);
-            } else {
+            }
+            else {
                 printf("pwd: error retrieving current directory\n");
             }
         }
@@ -74,7 +75,45 @@ static int handle_command(const char *line) {
             return 2;
         }
         else {
-            printf("mysh: unknown command: %s\n", words[0]);
+            // look for the file
+            if (strchr(words[0], '/') != NULL) {
+                if (DEBUG) printf(" - detected pathname: %s\n", words[0]);
+                
+                // pathname handling logic would go here
+                int result = access(words[0], R_OK);
+                if(result == -1){
+                    printf("%s: file not found\n", words[0]);
+                }
+                else{
+                    // execute the command file
+                    if (DEBUG) printf(" - executing command: %s\n", words[0]);
+                }
+            }
+            else{
+                char bin[256+15] = "bin/";
+                char usr_bin[256+15] = "usr/bin/";
+                char usr_local_bin[256+15] = "usr/local/bin/";
+
+                // /bin
+                int result1 = access(strcat(bin, words[0]), R_OK);
+                if(result1 == -1) if (DEBUG) printf(" - file '%s' not found in /bin\n", words[0]);
+                
+                // /usr/bin
+                int result2 = access(strcat(usr_bin, words[0]), R_OK);
+                if(result2 == -1) if (DEBUG) printf(" - file '%s' not found in /usr/bin\n", words[0]);
+
+                // /usr/local/bin
+                int result3 = access(strcat(usr_local_bin, words[0]), R_OK);
+                if(result3 == -1) if (DEBUG) printf(" - file '%s' not found in /usr/local/bin\n", words[0]);
+
+                if(result1 == -1 && result2 == -1 && result3 == -1){
+                    printf("%s: file not found\n", words[0]);
+                }
+                else{
+                    // execute the command file
+                    if (DEBUG) printf(" - executing command: %s\n", words[0]);
+                }
+            }
         }
     }
 
@@ -132,10 +171,13 @@ int main(int argc, char *argv[]) {
 
                 int cmd_result = handle_command(line_buf);
                 if (cmd_result == 1) {  // exit :)
-                    goto exit;
+                    printf("mysh: exiting\n");
+                    if (fd != STDIN_FILENO) close(fd);
+                    return EXIT_SUCCESS;
                 }
                 else if (cmd_result == 2) { // die :(
-                    goto die;
+                    if (fd != STDIN_FILENO) close(fd);
+                    return EXIT_FAILURE;
                 }
 
                 line_len = 0;  // reset for next line
@@ -149,12 +191,7 @@ int main(int argc, char *argv[]) {
         }
     }
 
-    exit:
-        printf("mysh: exiting\n");
-        if (fd != STDIN_FILENO) close(fd);
-        return EXIT_SUCCESS;
-
-    die:
-        if (fd != STDIN_FILENO) close(fd);
-        return EXIT_FAILURE;
+    printf("mysh: exiting\n");
+    if (fd != STDIN_FILENO) close(fd);
+    return EXIT_SUCCESS;
 }
