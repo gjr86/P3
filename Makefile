@@ -15,3 +15,6 @@ debug:
 
 test1:
 	./mysh test1.sh
+
+testStd: 
+	./mysh
