@@ -3,21 +3,13 @@ Names:
    Gabriel Rodriguez - gjr86
 
 Test Plans:
-    Test Files:
-        Test1: 
-        Test2: 
-        Test3: 
-        Test4: 
-        Test5: 
-        Test6: 
-
-    In-Code Tests:
-        Test1: 
-        Test2: 
-        Test3: 
-        Test4: 
-        Test5: 
-        Test6: 
+    Test1: Simple echo
+    Test2: Checks if die functions
+    Test3: Checks for cd functionality
+    Test4: Checks conditionals
+    Test5: Checks if redireactions work and if comments are purged
+    Test6: 
+    TestStd: Opens in interactive mode
 
 Descriptions: 
     .

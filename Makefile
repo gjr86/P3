@@ -17,5 +17,20 @@ test:
 test1:
 	./mysh test1.sh
 
+test2:
+	./mysh test2.sh
+
+test3:
+	./mysh test3.sh
+
+test4:
+	./mysh test4.sh
+
+test5:
+	./mysh test5.sh
+
+test6:
+	./mysh test6.sh
+
 testStd: 
 	./mysh
