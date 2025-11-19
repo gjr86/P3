@@ -508,8 +508,8 @@ int main(int argc, char *argv[]) {
         printf("Test 4: echo redirected > test_output.txt\n");
         handle_command("echo redirected > test_output.txt", 0);
 
-        // printf("Test 5: ls | wc -l\n");
-        // handle_command("ls | wc -l", 0);
+        printf("Test 5: echo hi | exit\n");
+        handle_command("echo hi | exit", 0);
 
         printf("Test 6: false\n\t\tor echo conditional_passed\n");
         handle_command("false", 0);
