@@ -12,6 +12,10 @@
 #define DEBUG 0
 #endif
 
+#ifndef TEST
+#define TEST 0
+#endif
+
 // Execute a command with given argv, redirections, and optional pipe fds.
 static int fork_exec(const char *cmd_path, char *const argv[], int interactive, int in_fd, int out_fd, const char *redir_in, const char *redir_out) {
     pid_t pid = fork();
@@ -487,6 +491,34 @@ int main(int argc, char *argv[]) {
     char line_buf[512];
     int line_len = 0;
     int bytes;
+
+    // test cases
+    if (TEST) {
+        printf("\n=== RUNNING INTERNAL TEST CASES ===\n");
+
+        printf("Test 1: echo hello\n");
+        handle_command("echo hello", 0);
+
+        printf("Test 2: pwd\n");
+        handle_command("pwd", 0);
+
+        printf("Test 3: cd no_such_dir\n");
+        handle_command("cd no_such_dir", 0);
+
+        printf("Test 4: echo redirected > test_output.txt\n");
+        handle_command("echo redirected > test_output.txt", 0);
+
+        // printf("Test 5: ls | wc -l\n");
+        // handle_command("ls | wc -l", 0);
+
+        printf("Test 6: false\n\t\tor echo conditional_passed\n");
+        handle_command("false", 0);
+        handle_command("or echo conditional_passed", 0);
+
+
+        printf("=== INTERNAL TEST CASES COMPLETE ===\n\n");
+    }
+
 
     if (interactive) printf("Welcome to my shell!!!!!!! :)\n");
     for (;;) {
