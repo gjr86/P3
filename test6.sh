@@ -6,3 +6,4 @@ cd ..
 pwd
 echo before exit
 exit
+echo after exit

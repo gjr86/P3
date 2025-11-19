@@ -511,7 +511,7 @@ int main(int argc, char *argv[]) {
         printf("Test 5: echo hi | exit\n");
         handle_command("echo hi | exit", 0);
 
-        printf("Test 6: false\n\t\tor echo conditional_passed\n");
+        printf("Test 6: false\n\tor echo conditional_passed\n");
         handle_command("false", 0);
         handle_command("or echo conditional_passed", 0);
 
