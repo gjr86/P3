@@ -12,214 +12,453 @@
 #define DEBUG 0
 #endif
 
-// Fork, exec, and wait for a command
-static void fork_exec(const char *cmd_path, char *const argv[], int interactive) {
+// Execute a command with given argv, redirections, and optional pipe fds.
+static int fork_exec(const char *cmd_path, char *const argv[], int interactive, int in_fd, int out_fd, const char *redir_in, const char *redir_out) {
     pid_t pid = fork();
     if (pid == 0) {
         // Child process
-        if (!interactive) {
+        if (!interactive && in_fd == -1 && redir_in == NULL) {
             int fd = open("/dev/null", O_RDONLY);
-            if (fd < 0) {
-                perror("open /dev/null");
-                exit(EXIT_FAILURE);
-            }
-            if (dup2(fd, STDIN_FILENO) < 0) {
-                perror("dup2");
-                close(fd);
-                exit(EXIT_FAILURE);
-            }
+            if (fd < 0) { printf("open /dev/null"); exit(1); }
+            dup2(fd, STDIN_FILENO);
             close(fd);
         }
 
+        // Pipeline input
+        if (in_fd != -1) {
+            dup2(in_fd, STDIN_FILENO);
+        }
+
+        // Pipeline output
+        if (out_fd != -1) {
+            dup2(out_fd, STDOUT_FILENO);
+        }
+
+        // Input redirection
+        if (redir_in) {
+            int fd = open(redir_in, O_RDONLY);
+            if (fd < 0) { printf("%s\n", redir_in); exit(1); }
+            dup2(fd, STDIN_FILENO);
+            close(fd);
+        }
+
+        // Output redirection
+        if (redir_out) {
+            int fd = open(redir_out, O_WRONLY | O_CREAT | O_TRUNC, 0640);
+            if (fd < 0) { printf("%s\n", redir_out); exit(1); }
+            dup2(fd, STDOUT_FILENO);
+            close(fd);
+        }
+
+        // Close unused pipe FDs
+        if (in_fd > 2) close(in_fd);
+        if (out_fd > 2) close(out_fd);
+
         execv(cmd_path, argv);
-        perror("execv");
-        exit(EXIT_FAILURE);
+        printf("execv");
+        exit(1);
+
     } else if (pid > 0) {
         int status;
         waitpid(pid, &status, 0);
+        if (WIFEXITED(status)) return WEXITSTATUS(status);
+        return 1;
     } else {
-        perror("fork");
+        printf("fork");
+        return 1;
     }
 }
 
-// takes a line of input, parses it into words, and executes built-in commands
 static int handle_command(const char *line, int interactive) {
-    if (line == NULL) return 0;
+    static int last_status = 0;
 
-    char *line_copy = malloc(strlen(line) + 1);
-    if (!line_copy) return 0;
-    strcpy(line_copy, line);
+    if (!line) return 0;
 
-    char *words[256];
-    int word_count = 0;
-    char *token = strtok(line_copy, " \t\r\n");
-    while (token != NULL && word_count < 255) {
-        words[word_count++] = token;
-        token = strtok(NULL, " \t\r\n");
+    char *buf = strdup(line);
+    if (!buf) return 0;
+
+    // Strip comments
+    for (int i = 0; buf[i]; i++) {
+        if (buf[i] == '#') { buf[i] = '\0'; break; }
     }
-    words[word_count] = NULL;
-    if (word_count == 0) {
-        free(line_copy);
+
+    // Tokenize
+    char *tokv[256];
+    int tokc = 0;
+    char *t = strtok(buf, " \t\r\n");
+    while (t && tokc < 255) {
+        tokv[tokc++] = t;
+        t = strtok(NULL, " \t\r\n");
+    }
+    tokv[tokc] = NULL;
+
+    if (tokc == 0) { free(buf); return 0; }
+
+    // Handle leading conditionals
+    int start = 0;
+    int should_run = 1;
+
+    if (strcmp(tokv[0], "and") == 0) {
+        should_run = (last_status == 0);
+        start = 1;
+    } else if (strcmp(tokv[0], "or") == 0) {
+        should_run = (last_status != 0);
+        start = 1;
+    }
+
+    if (!should_run) {
+        free(buf);
         return 0;
     }
 
-    // commands
-    if (word_count > 0) {
-        if (DEBUG){
-            printf(" - parsed %d words:\n\t - ", word_count);
-            for (int j = 0; j < word_count; j++) {
-                printf("%s", words[j]);
-                if (j < word_count - 1) printf(" ");
+    // Parse pipeline segments
+    char *argvs[32][64];
+    int argc[32];
+    char *r_in[32];
+    char *r_out[32];
+
+    memset(argc, 0, sizeof(argc));
+    memset(r_in, 0, sizeof(r_in));
+    memset(r_out, 0, sizeof(r_out));
+
+    int seg = 0;
+    int last_was_pipe = 0;
+
+    for (int i = start; i < tokc; i++) {
+        if (strcmp(tokv[i], "|") == 0) {
+            if (argc[seg] == 0) {
+                fprintf(stderr, "syntax error: empty pipeline segment\n");
+                free(buf);
+                last_status = 1;
+                return 0;
             }
-            printf("\n");
+            argvs[seg][argc[seg]] = NULL;
+            seg++;
+            last_was_pipe = 1;
+            continue;
         }
 
-        if (strcmp(words[0], "echo") == 0) {
-            for (int j = 1; j < word_count; j++) {
-                printf("%s", words[j]);
-                if (j < word_count - 1) printf(" ");
+        // Check invalid 'and'/'or' after pipe
+        if (strcmp(tokv[i], "and") == 0 || strcmp(tokv[i], "or") == 0) {
+            if (i == start) { // first token
+                fprintf(stderr, "syntax error: conditional cannot be first\n");
+                free(buf);
+                last_status = 1;
+                return 0;
             }
-            printf("\n");
-        }
-        else if (strcmp(words[0], "cd") == 0) {
-            if (word_count < 2) {
-                printf("cd: missing operand\n");
-            } 
-            else if( word_count > 2) {
-                printf("cd: too many arguments\n");
-            }
-            else {
-                if(chdir(words[1]) == -1) printf("cd: No such directory\n");
+            if (last_was_pipe) {
+                fprintf(stderr, "syntax error: conditional after pipe\n");
+                free(buf);
+                last_status = 1;
+                return 0;
             }
         }
-        else if (strcmp(words[0], "pwd") == 0) {
-            char cwd[512];
-            if (getcwd(cwd, sizeof(cwd)) != NULL) {
-                printf("%s\n", cwd);
+
+        if (strcmp(tokv[i], "<") == 0 || strcmp(tokv[i], ">") == 0) {
+            // just store file name for now; check validity after loop
+            char **redir_array = (tokv[i][0] == '<') ? r_in : r_out;
+            if (i+1 >= tokc) {
+                fprintf(stderr, "syntax error: missing file after '%s'\n", tokv[i]);
+                free(buf);
+                last_status = 1;
+                return 0;
             }
-            else {
-                printf("pwd: error retrieving current directory\n");
-            }
+            redir_array[seg] = tokv[++i];
+            last_was_pipe = 0;
+            continue;
         }
-        else if (strcmp(words[0], "exit") == 0) {
-            free(line_copy);
-            return 1;
+
+        argvs[seg][argc[seg]++] = tokv[i];
+        last_was_pipe = 0;
+    }
+
+    // finalize last segment
+    argvs[seg][argc[seg]] = NULL;
+    int total_segs = seg + 1;
+
+    // check that redirections are only on last segment
+    for (int i = 0; i < total_segs; i++) {
+        if (r_in[i] && i != total_segs-1) {
+            fprintf(stderr,"syntax error: input redirection only allowed on last segment\n");
+            free(buf); last_status=1; return 0;
         }
-        else if (strcmp(words[0], "die") == 0) {
-            for (int j = 1; j < word_count; j++) {
-                printf("%s", words[j]);
-                if (j < word_count - 1) {
-                    printf(" ");
-                }
-            }
-            if (word_count > 1) {
-                printf("\n");
-            }
-
-            free(line_copy);
-            return 2;
-        } 
-        else if (strcmp(words[0], "which") == 0) {
-            // Must have exactly 1 argument
-            if (word_count != 2) {
-                // fail silently
-                free(line_copy);
-                return 1;
-            }
-
-            char *prog = words[1];
-
-            // fail silently if it's a built-in
-            const char *builtins[] = {"cd", "pwd", "exit", "die", "which"};
-            for (int i = 0; i < 5; i++) {
-                if (strcmp(prog, builtins[i]) == 0) {
-                    free(line_copy);
-                    return 1; // failure
-                }
-            }
-
-            // if the argument contains a slash, treat it as a path
-            if (strchr(prog, '/') != NULL) {
-                if (access(prog, X_OK) == 0) {
-                    printf("%s\n", prog);
-                    free(line_copy);
-                    return 0; // success
-                } else {
-                    free(line_copy);
-                    return 1; // failure
-                }
-            }
-
-            // search in the correct order: /usr/local/bin, /usr/bin, /bin
-            char *dirs[] = {"/usr/local/bin", "/usr/bin", "/bin"};
-            int found = 0;
-            for (int i = 0; i < 3 && !found; i++) {
-                char path[512];
-                snprintf(path, sizeof(path), "%s/%s", dirs[i], prog);
-                if (access(path, X_OK) == 0) {
-                    printf("%s\n", path);
-                    found = 1;
-                }
-            }
-
-            free(line_copy);
-            return found ? 0 : 1;
-        }
-        else {
-            // look for the file
-            if (strchr(words[0], '/') != NULL) { // Pathnames
-                if (DEBUG) printf(" - detected pathname: %s\n", words[0]);
-                
-                
-                int result = access(words[0], R_OK);
-                if(result == -1){
-                    printf("%s: file not found\n", words[0]);
-                } else {
-                    fork_exec(words[0], words, interactive);
-                }
-            } 
-            else { // Barenames
-                char path1[300 + sizeof("/bin/")], path2[300 + sizeof("/usr/bin/")], path3[300 + sizeof("/usr/local/bin/")];
-
-                // Construct correct full paths without corrupting buffers
-                snprintf(path1, sizeof(path1), "bin/%s", words[0]);
-                snprintf(path2, sizeof(path2), "usr/bin/%s", words[0]);
-                snprintf(path3, sizeof(path3), "usr/local/bin/%s", words[0]);
-
-                // Check executability
-                int result1 = access(path1, R_OK), result2 = access(path2, R_OK), result3 = access(path3, R_OK);
-
-                if (DEBUG) {
-                    if (result1 == -1) {
-                        printf(" - file '%s' not found at %s\n", words[0] , path1);
-                    }
-                    if (result2 == -1) {
-                        printf(" - file '%s' not found at %s\n", words[0] , path2);
-                    }
-                    if (result3 == -1) {
-                        printf(" - file '%s' not found at %s\n", words[0] , path3);
-                    }
-                }
-
-                char *exec_path = NULL;
-                if (result1 != -1) {
-                    exec_path = path1;
-                } else if (result2 != -1) {
-                    exec_path = path2;
-                } else if (result3 != -1) {
-                    exec_path = path3;
-                }
-
-                if(exec_path) {
-                    fork_exec(exec_path, words, interactive);
-                } else {
-                    printf("%s: file not found\n", words[0]);
-                }
-            }
+        if (r_out[i] && i != total_segs-1) {
+            fprintf(stderr,"syntax error: output redirection only allowed on last segment\n");
+            free(buf); last_status=1; return 0;
         }
     }
 
-    free(line_copy);
+    // Built-ins for single segment
+    if (total_segs == 1) {
+        char *cmd = argvs[0][0];
+
+        if (strcmp(cmd, "echo") == 0) {
+            int saved_stdout = -1;
+            if (r_out[0]) {
+                saved_stdout = dup(STDOUT_FILENO);
+                int fd = open(r_out[0], O_WRONLY|O_CREAT|O_TRUNC, 0640);
+                if (fd < 0) { printf("%s\n", r_out[0]); free(buf); last_status=1; return 0; }
+                dup2(fd, STDOUT_FILENO);
+                close(fd);
+            }
+
+            for (int i = 1; i < argc[0]; i++) {
+                printf("%s", argvs[0][i]);
+                if (i + 1 < argc[0]) printf(" ");
+            }
+            printf("\n");
+
+            if (saved_stdout != -1) {
+                dup2(saved_stdout, STDOUT_FILENO);
+                close(saved_stdout);
+            }
+
+            last_status = 0;
+            free(buf);
+            return 0;
+        }
+
+        if (strcmp(cmd, "cd") == 0) {
+            if (argc[0] != 2 || chdir(argvs[0][1]) != 0) {
+                fprintf(stderr, "cd: No such directory\n");
+                last_status = 1;
+            } else last_status = 0;
+
+            free(buf);
+            return 0;
+        }
+
+        if (strcmp(cmd, "pwd") == 0) {
+            int saved_stdout = -1;
+            if (r_out[0]) {
+                saved_stdout = dup(STDOUT_FILENO);
+                int fd = open(r_out[0], O_WRONLY|O_CREAT|O_TRUNC, 0640);
+                if (fd < 0) { printf("%s\n", r_out[0]); free(buf); last_status=1; return 0; }
+                dup2(fd, STDOUT_FILENO);
+                close(fd);
+            }
+
+            char cwd[512];
+            if (getcwd(cwd,sizeof(cwd))) printf("%s\n",cwd);
+
+            if (saved_stdout != -1) {
+                dup2(saved_stdout, STDOUT_FILENO);
+                close(saved_stdout);
+            }
+
+            last_status = 0;
+            free(buf);
+            return 0;
+        }
+
+        if (strcmp(cmd, "which") == 0) {
+            if (argc[0] != 2) {
+                last_status = 1;
+                free(buf);
+                return 0;
+            }
+
+            char *prog = argvs[0][1];
+            const char *builtins[] = { "cd","pwd","which","exit","die" };
+            for (int i = 0; i < 5;i++) {
+                if (strcmp(prog,builtins[i]) == 0) {
+                    last_status = 1;
+                    free(buf);
+                    return 0;
+                }
+            }
+
+            int saved_stdout = -1;
+            if (r_out[0]) {
+                saved_stdout = dup(STDOUT_FILENO);
+                int fd = open(r_out[0], O_WRONLY|O_CREAT|O_TRUNC, 0640);
+                if (fd < 0) { printf("%s\n", r_out[0]); free(buf); last_status=1; return 0; }
+                dup2(fd, STDOUT_FILENO);
+                close(fd);
+            }
+
+            if (strchr(prog,'/')) {
+                if (access(prog,X_OK)==0) { printf("%s\n",prog); last_status=0; }
+                else last_status=1;
+            } else {
+                const char *dirs[] = {"/usr/local/bin","/usr/bin","/bin"};
+                int found = 0;
+                char p[512];
+                for (int i=0;i<3;i++) {
+                    snprintf(p,sizeof(p),"%s/%s",dirs[i],prog);
+                    if (access(p,X_OK)==0) { printf("%s\n",p); found=1; break; }
+                }
+                last_status = found ? 0 : 1;
+            }
+
+            if (saved_stdout != -1) {
+                dup2(saved_stdout, STDOUT_FILENO);
+                close(saved_stdout);
+            }
+
+            free(buf);
+            return 0;
+        }
+
+        if (strcmp(cmd, "exit") == 0) {
+            free(buf);
+            return 1;
+        }
+
+        if (strcmp(cmd, "die") == 0) {
+            int saved_stdout = -1;
+            if (r_out[0]) {
+                saved_stdout = dup(STDOUT_FILENO);
+                int fd = open(r_out[0], O_WRONLY|O_CREAT|O_TRUNC, 0640);
+                if (fd < 0) { printf("%s\n", r_out[0]); free(buf); last_status=1; return 0; }
+                dup2(fd, STDOUT_FILENO);
+                close(fd);
+            }
+
+            for (int i=1;i<argc[0];i++)
+                printf("%s%s", argvs[0][i], (i+1<argc[0]?" ":""));
+            if (argc[0] > 1) printf("\n");
+
+            if (saved_stdout != -1) {
+                dup2(saved_stdout, STDOUT_FILENO);
+                close(saved_stdout);
+            }
+
+            free(buf);
+            return 2;
+        }
+    }
+
+    // Execute pipeline
+    int pipefd[32][2];
+    for (int i = 0; i < total_segs - 1; i++) {
+        if (pipe(pipefd[i]) < 0) {
+            printf("pipe");
+            free(buf);
+            last_status = 1;
+            return 0;
+        }
+    }
+
+    last_status = 0;
+
+    for (int i = 0; i < total_segs; i++) {
+        int in_fd  = (i == 0 ? -1 : pipefd[i-1][0]);
+        int out_fd = (i == total_segs-1 ? -1 : pipefd[i][1]);
+
+        char *cmd = argvs[i][0];
+
+        int builtin =
+            strcmp(cmd,"cd")==0 ||
+            strcmp(cmd,"pwd")==0 ||
+            strcmp(cmd,"which")==0 ||
+            strcmp(cmd,"exit")==0 ||
+            strcmp(cmd,"die")==0;
+
+        if (builtin && total_segs > 1) {
+            pid_t pid = fork();
+            if (pid == 0) {
+                // redirect stdin for first segment or pipeline
+                if (!interactive && in_fd == -1) {
+                    int fd = open("/dev/null", O_RDONLY);
+                    if (fd < 0) { perror("/dev/null"); exit(1); }
+                    dup2(fd, STDIN_FILENO);
+                    close(fd);
+                }
+                if (in_fd  != -1) dup2(in_fd, STDIN_FILENO);
+                if (out_fd != -1) dup2(out_fd, STDOUT_FILENO);
+
+                if (i == total_segs - 1 && r_out[i]) {
+                    int fd = open(r_out[i], O_WRONLY|O_CREAT|O_TRUNC, 0640);
+                    if (fd < 0) { printf("%s\n", r_out[i]); exit(1); }
+                    dup2(fd, STDOUT_FILENO);
+                    close(fd);
+                }
+
+                // built-in commands
+                if (strcmp(cmd,"pwd")==0) {
+                    char cwd[512];
+                    if (getcwd(cwd,sizeof(cwd))) printf("%s\n",cwd);
+                    exit(0);
+                }
+
+                if (strcmp(cmd,"which")==0) {
+                    if (argc[i] != 2) exit(1);
+                    char *prog = argvs[i][1];
+
+                    if (!strcmp(prog,"cd") || !strcmp(prog,"pwd") || !strcmp(prog,"which") ||
+                        !strcmp(prog,"exit") || !strcmp(prog,"die"))
+                        exit(1);
+
+                    char pbuf[512];
+                    if (strchr(prog,'/')) {
+                        if (access(prog,X_OK)==0) { printf("%s\n",prog); exit(0); }
+                        exit(1);
+                    }
+                    const char *dirs[]={"/usr/local/bin","/usr/bin","/bin"};
+                    for (int d=0; d<3; d++) {
+                        snprintf(pbuf,sizeof(pbuf),"%s/%s",dirs[d],prog);
+                        if (access(pbuf,X_OK)==0) { printf("%s\n",pbuf); exit(0); }
+                    }
+                    exit(1);
+                }
+
+                if (strcmp(cmd,"exit")==0) exit(0);
+
+                if (strcmp(cmd,"die")==0) {
+                    for (int a=1;a<argc[i];a++)
+                        printf("%s%s",argvs[i][a],(a+1<argc[i]?" ":""));
+                    if (argc[i] > 1) printf("\n");
+                    exit(2);
+                }
+
+                exit(1);
+            }
+            else {
+                int st;
+                waitpid(pid,&st,0);
+                if (WIFEXITED(st)) {
+                    int code = WEXITSTATUS(st);
+                    if (!strcmp(cmd,"die") && code == 2)
+                        return 2;
+                    last_status = (code == 0 ? 0  : 1);
+                }
+                continue;
+            }
+        }
+
+        char path[512];
+        char *execp = NULL;
+
+        if (strchr(cmd,'/')) {
+            if (access(cmd,X_OK)==0) execp = cmd;
+        } else {
+            const char *dirs[]={"/usr/local/bin","/usr/bin","/bin"};
+            for (int d=0;d<3;d++) {
+                snprintf(path,sizeof(path),"%s/%s",dirs[d],cmd);
+                if (access(path,X_OK)==0) {
+                    execp = path;
+                    break;
+                }
+            }
+        }
+
+        if (!execp) {
+            fprintf(stderr,"%s: file not found\n",cmd);
+            last_status = 1;
+            continue;
+        }
+
+        last_status = fork_exec(execp, argvs[i], interactive, in_fd, out_fd, r_in[i], r_out[i]);
+    }
+
+    // close all pipe fds
+    for (int i=0;i<total_segs-1;i++) {
+        close(pipefd[i][0]);
+        close(pipefd[i][1]);
+    }
+
+    free(buf);
     return 0;
 }
 
