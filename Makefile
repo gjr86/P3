@@ -4,7 +4,7 @@ mysh: clean
 	gcc -Wall -Werror -fsanitize=address,undefined -g mysh.c -o mysh
 
 clean:
-	rm -f mysh test_output.txt
+	rm -f mysh test_output.txt ok.txt output.txt
 
 debug:
 	gcc -Wall -Werror -fsanitize=address,undefined -g -DDEBUG=1 mysh.c -o mysh
